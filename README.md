@@ -14,7 +14,7 @@ Example:
 chaperon ./my-app.exe my-app.exe --flag value
 ```
 
-The tool starts the program, waits for a process named `<process name>` to appear, then waits until it exits.
+The tool starts the program, waits for a process named `<process name>` to appear, then kills the launched program.
 
 ## Build
 
