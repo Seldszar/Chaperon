@@ -1,14 +1,15 @@
 #![windows_subsystem = "windows"]
 
 use clap::Parser;
+use which::which_in;
 use std::ffi::OsStr;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use std::{fs, thread};
+use std::{env, thread};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
 #[derive(Parser)]
-#[command(about, long_about = None)]
+#[command(version, about, long_about = None)]
 struct Cli {
     /// Duration in milliseconds before the process watcher times out
     #[arg(short, long, default_value_t = 30000)]
@@ -18,11 +19,16 @@ struct Cli {
     #[arg(short, long, default_value_t = 1000)]
     interval: u64,
 
-    /// Name of the program to launch
-    program_path: String,
+    /// Optional process to wait for exit
+    #[arg(short, long, value_name = "PROCESS_NAME")]
+    wait: Option<String>,
 
-    /// Name of the process to watch
-    process_name: String,
+    /// Additional processes to kill
+    #[arg(short, long, value_name = "PROCESS_NAME")]
+    kill: Vec<String>,
+
+    /// Program to launch
+    program: String,
 
     /// Additional program arguments
     arguments: Vec<String>,
@@ -31,58 +37,63 @@ struct Cli {
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
 
-    let program = fs::canonicalize(&cli.program_path)
-        .map_err(|err| format!("Could not find {}: {err}", cli.program_path))?;
+    let program = which_in(&cli.program, env::var("PATH").ok(), env::current_dir().expect("current directory not found"))
+        .map_err(|err| format!("Could not find program {}: {err}", cli.program))?;
 
-    let child = Command::new(&program).args(cli.arguments).spawn()
-        .map_err(|err| format!("Could not start {}: {err}", cli.program_path))?;
+    let mut child = Command::new(program).args(cli.arguments).spawn()
+        .map_err(|err| format!("Could not start program {}: {err}", cli.program))?;
 
-    println!("Program {} (ID: {}) spawned, waiting for process {}...", cli.program_path, child.id(), cli.process_name);
+    let mut sys = System::new()
+        .map_err(|err| err.to_string())?;
 
-    let name = OsStr::new(&cli.process_name);
-    let deadline = Instant::now() + Duration::from_millis(cli.timeout);
-    let poll = Duration::from_millis(cli.interval);
+    if let Some(name) = cli.wait {
+        println!("Program {} (ID: {}) spawned, waiting for process {}...", cli.program, child.id(), name);
 
-    let mut sys = System::new().map_err(|e| e.to_string())?;
+        let deadline = Instant::now() + Duration::from_millis(cli.timeout);
+        let poll = Duration::from_millis(cli.interval);
 
-    let (pid, start_time) = loop {
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let (pid, start_time) = loop {
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
 
-        if let Some(p) = sys.processes_by_name(name).next() {
-            break (p.pid(), p.start_time());
+            if let Some(p) = sys.processes_by_name(OsStr::new(&name)).next() {
+                break (p.pid(), p.start_time());
+            }
+
+            if Instant::now() >= deadline {
+                return Err(format!("Process {} not found", name));
+            }
+
+            thread::sleep(poll);
+        };
+
+        println!("Process {} (ID: {}) found, waiting to exit...", pid, name);
+
+        loop {
+            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
+
+            if sys.process(pid).is_none_or(|p| p.start_time() > start_time) {
+                break;
+            }
+
+            thread::sleep(poll);
         }
 
-        if Instant::now() >= deadline {
-            return Err(format!("Process {} not found", cli.process_name));
-        }
-
-        thread::sleep(poll);
-    };
-
-    drop(sys);
-    println!("Process {} (ID: {}) found, waiting to exit...", pid, cli.process_name);
-
-    let mut sys = System::new().map_err(|e| e.to_string())?;
-
-    loop {
-        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
-
-        if sys.process(pid).is_none_or(|p| p.start_time() > start_time) {
-            break;
-        }
-
-        thread::sleep(poll);
+        println!("Killing program {} (ID: {})...", cli.program, child.id());
+        child.kill().expect("process should be killed");
     }
 
-    println!("Process {} (ID: {}) exitted, killing spawned process...", cli.process_name, pid);
+    println!("Waiting program {} (ID: {}) to exit...", cli.program, child.id());
+    child.wait().expect("child should be running");
 
-    if let Some(program_name) = program.file_name() {
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
 
-        for process in sys.processes_by_name(program_name) {
+    for name in cli.kill {
+        println!("Killing process {}...", name);
+
+        for process in sys.processes_by_name(OsStr::new(&name)) {
             process.kill();
         }
-   }
+    }
 
-   Ok(())
+    Ok(())
 }
