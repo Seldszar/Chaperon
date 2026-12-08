@@ -10,7 +10,7 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
-struct Cli {
+struct Args {
     /// Duration in milliseconds before the process watcher times out
     #[arg(short, long, default_value_t = 30000)]
     timeout: u64,
@@ -35,22 +35,22 @@ struct Cli {
 }
 
 fn main() -> Result<(), String> {
-    let cli = Cli::parse();
+    let args = Args::parse();
 
-    let program = which_in(&cli.program, env::var("PATH").ok(), env::current_dir().expect("current directory not found"))
-        .map_err(|err| format!("Could not find program {}: {err}", cli.program))?;
+    let program = which_in(&args.program, env::var("PATH").ok(), env::current_dir().expect("current directory not found"))
+        .map_err(|err| format!("Could not find program {}: {err}", args.program))?;
 
-    let mut child = Command::new(program).args(cli.arguments).spawn()
-        .map_err(|err| format!("Could not start program {}: {err}", cli.program))?;
+    let mut child = Command::new(program).args(args.arguments).spawn()
+        .map_err(|err| format!("Could not start program {}: {err}", args.program))?;
 
     let mut sys = System::new()
         .map_err(|err| err.to_string())?;
 
-    if let Some(name) = cli.wait {
-        println!("Program {} (ID: {}) spawned, waiting for process {}...", cli.program, child.id(), name);
+    if let Some(name) = args.wait {
+        println!("Program {} (ID: {}) spawned, waiting for process {}...", args.program, child.id(), name);
 
-        let deadline = Instant::now() + Duration::from_millis(cli.timeout);
-        let poll = Duration::from_millis(cli.interval);
+        let deadline = Instant::now() + Duration::from_millis(args.timeout);
+        let poll = Duration::from_millis(args.interval);
 
         let (pid, start_time) = loop {
             sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
@@ -78,16 +78,16 @@ fn main() -> Result<(), String> {
             thread::sleep(poll);
         }
 
-        println!("Killing program {} (ID: {})...", cli.program, child.id());
+        println!("Killing program {} (ID: {})...", args.program, child.id());
         child.kill().expect("process should be killed");
     }
 
-    println!("Waiting program {} (ID: {}) to exit...", cli.program, child.id());
+    println!("Waiting program {} (ID: {}) to exit...", args.program, child.id());
     child.wait().expect("child should be running");
 
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
 
-    for name in cli.kill {
+    for name in args.kill {
         println!("Killing process {}...", name);
 
         for process in sys.processes_by_name(OsStr::new(&name)) {
