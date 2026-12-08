@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          release-type: simple
+
+  build:
+    runs-on: ${{ matrix.os }}
+
+    needs: release-please
+    if: needs.release-please.outputs.release_created
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Cache
+        uses: actions/cache@v6
+        with:
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+
+      - name: Set version
+        run: |
+          cargo install cargo-edit
+          cargo set-version ${{ needs.release-please.outputs.version }} --metadata ${{ github.sha }}
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Upload release artifact
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCHIVE_NAME: Chaperon-${{ runner.os }}-${{ needs.release-please.outputs.version }}.zip
+        run: |
+          Compress-Archive (gci target/release/chaperon*, CHANGELOG.md, README.md, LICENSE.md) $env:ARCHIVE_NAME -Force
+          gh release upload --clobber ${{ needs.release-please.outputs.tag_name }} $env:ARCHIVE_NAME
