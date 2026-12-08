@@ -7,12 +7,12 @@ on:
 
 jobs:
   build:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        target: [debug]
+        target: [x86_64-apple-darwin, x86_64-pc-windows-gnu, x86_64-unknown-linux-musl]
 
     steps:
       - name: Checkout
@@ -21,27 +21,27 @@ jobs:
       - name: Cache
         uses: actions/cache@v4
         with:
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
 
-      - name: Set version metadata
+      - name: Set version
         run: |
           cargo install cargo-edit
           cargo set-version --metadata ${{ github.sha }}
 
       - name: Build
-        run: cargo build --profile ${{ matrix.target }}
+        run: cargo build
 
       - name: Test
-        run: cargo test --profile ${{ matrix.target }}
+        run: cargo test
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ runner.os }}-${{ matrix.target }}
+          name: ${{ matrix.target }}
           path: |
-            target/${{ matrix.target }}/**
+            target/debug/**
             !target/**/build
