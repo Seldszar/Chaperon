@@ -1,6 +1,5 @@
-#![windows_subsystem = "windows"]
-
 use clap::Parser;
+use hide_console::hide_console;
 use which::which_in;
 use std::ffi::OsStr;
 use std::process::Command;
@@ -19,6 +18,10 @@ struct Args {
     #[arg(short, long, default_value_t = 1000)]
     interval: u64,
 
+    /// Hide the console
+    #[arg(short, long, default_value_t = false)]
+    silent: bool,
+
     /// Optional process to wait for exit
     #[arg(short, long, value_name = "PROCESS_NAME")]
     wait: Option<String>,
@@ -36,6 +39,10 @@ struct Args {
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
+
+    if args.silent {
+        hide_console();
+    }
 
     let program = which_in(&args.program, env::var("PATH").ok(), env::current_dir().expect("current directory not found"))
         .map_err(|err| format!("Could not find program {}: {err}", args.program))?;
