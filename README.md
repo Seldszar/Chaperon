@@ -22,6 +22,7 @@ Without `--wait`, chaperon waits for the launched program to exit before termina
 | `-k, --kill <PROCESS_NAME>` | Process to terminate after exit; repeatable            | -       |
 | `-t, --timeout <TIMEOUT>`   | Milliseconds to wait for the watched process to appear | `30000` |
 | `-i, --interval <INTERVAL>` | Milliseconds between process checks                    | `1000`  |
+| `-s, --silent`              | Hide the console window                                | `false` |
 
 Process names are matched as given (for example, `helper.exe`); names that are not running are ignored.
 
